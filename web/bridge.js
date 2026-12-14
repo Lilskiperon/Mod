@@ -16,7 +16,10 @@ for(const [name,source] of Object.entries(modules)){
 check(A.luaL_dostring(vm,bytes('request=require("core.menu").request')));
 function put(value){
   if(value==null) L.lua_pushnil(vm);
-  else if(typeof value==='number') L.lua_pushinteger(vm,value);
+  else if(typeof value==='number'){
+    if(Number.isInteger(value)&&Math.abs(value)<=2147483647)L.lua_pushinteger(vm,value);
+    else L.lua_pushnumber(vm,value);
+  }
   else if(typeof value==='boolean') L.lua_pushboolean(vm,value);
   else if(typeof value==='string') L.lua_pushstring(vm,bytes(value));
   else{
@@ -46,10 +49,11 @@ function read(i){
   }
 }
 export function call(payload){
-  L.lua_getglobal(vm,bytes('request'));
-  put(payload);
-  check(L.lua_pcall(vm,1,1,0));
-  const result=read(-1);
-  L.lua_pop(vm,1);
-  return result;
+  const depth=L.lua_gettop(vm);
+  try{
+    L.lua_getglobal(vm,bytes('request'));
+    put(payload);
+    check(L.lua_pcall(vm,1,1,0));
+    return read(-1);
+  }finally{L.lua_settop(vm,depth);}
 }

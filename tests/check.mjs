@@ -6,7 +6,7 @@ import validator from 'gltf-validator';
 const {lua,lauxlib,lualib,to_luastring,to_jsstring}=fengari;
 const state=lauxlib.luaL_newstate();
 lualib.luaL_openlibs(state);
-if (lauxlib.luaL_dostring(state,to_luastring('dofile("tests/suite.lua")'))) {
+if (lauxlib.luaL_dostring(state,to_luastring('dofile("tests/suite.lua") dofile("tests/expedition.lua")'))) {
   throw Error(to_jsstring(lua.lua_tostring(state,-1)));
 }
 for(const stage of [1,3,5]){

@@ -1,6 +1,7 @@
 -- Artificial opponents, completely separate from campaign rewards. See docs/BALANCE.md.
 local S,B,A,W,R=require("core.stats"),require("core.battle"),require("core.auto"),require("core.reward"),require("core.rules")
 local T={}
+local F=require("core.forge")
 T.scenarios={"Медленная пехота","Быстрые бойцы","Стрелки","Маги","Смешанная армия","Босс"}
 local patterns={
   {{1,0,"Пехота"},{2,-1,"Пехота"}}, {{1,0,"Всадники"},{1,-1,"Всадники"}},
@@ -38,12 +39,19 @@ local function paths(g,speed)
   end
   return list
 end
-function T.new(source,L,level,scenario,trial)
+function T.new(source,L,level,scenario,trial,hard)
   local s=S.clone(source)
   assert(s.met and not s.battle and s.slot>0)
-  local b=W.start(s,{id="zharik_trial",L=L,level=level,training=true,reward=false})
+  local info={id="zharik_trial",L=L,level=level,training=true,reward=false}
+  local event
+  if s.solo then
+    event=F.encounter(s,scenario,hard)
+    info={id="solo_"..((s.solo.attempt or 0)+1),L=L,level=level,army={R.unit},reward=true,boss=scenario==6,
+      gold=event.gold,enemies={{count=1,leadership=L*event.power}}}
+  end
+  local b=assert(W.start(s,info))
   local g={pos={q=0,r=0},units={}}
-  local strength=({.9,.95,1,1.05,1.1})[trial or 3]
+  local strength=event and event.strength or ({.9,.95,1,1.05,1.1})[trial or 3]
   local data=patterns[scenario]
   for i,t in ipairs(data) do
     local ranged=t[3]=="Стрелки" or t[3]=="Маги"
@@ -53,8 +61,8 @@ function T.new(source,L,level,scenario,trial)
       magic=boss and 35 or 10,original=true,speed=scenario==2 and 3 or 1,initiative=4,
       counter=ranged and 0 or S.round(L*.032*strength),boss=boss,ranged=ranged,caster=t[3]=="Маги"}
   end
-  g.units[#data+1]={id="friend",name="Союзник",cell=9,q=0,r=1,ally=true,
-    hp=S.round(L*.39),maxHp=S.round(L*.5),topMissing=S.round(L*.11)}
+  if not s.solo then g.units[#data+1]={id="friend",name="Союзник",cell=9,q=0,r=1,ally=true,
+    hp=S.round(L*.39),maxHp=S.round(L*.5),topMissing=S.round(L*.11)} end
   B.round(b,1)
   B.turn(b,1)
   return {s=s,g=g,kind=scenario,strength=strength,damage=0,opening=0,healed=0,blocked=0,taken=0,
@@ -70,17 +78,20 @@ function T.options(run)
       local path=(id=="basic" or id=="Z3" or id=="Z6") and routes[v.id] or nil
       local cmd={id=id,target=v,path=path}
       if B.available(s,g,cmd) then
-        local t=R.talents[id]
+        local t=(s.solo and R.solo.support[id]) or R.talents[id]
         local name=t and (t.action or t.name) or "Удар"
+        if id=="storm" then name=R.solo.items.storm.name end
+        t=R.talents[id]
         local cost=(t and t.mana and " · "..t.mana.." маны") or (t and t.ammo and " · "..t.ammo.." зар.") or ""
         list[#list+1]={id=id,index=i,label=name..cost,path=path}
       end
     end
     for i in ipairs(g.units) do
       add("basic",i) add("S1",i)
-      for _,id in ipairs(s.ready) do if id~="K3" then add(id,i) end end
+      for _,id in ipairs(s.ready) do if not B.selfAction(s,id) then add(id,i) end end
     end
-    if S.has(s.ready,"K3") then add("K3",0) end
+    for _,id in ipairs(s.ready) do if B.selfAction(s,id) then add(id,0) end end
+    if s.solo then add("storm",0) end
   end
   return list
 end
@@ -127,8 +138,9 @@ function T.step(run,index)
   if run.control then r=control(run)
   elseif cmd then
     r=assert(B.act(s,g,cmd))
-    local t=R.talents[cmd.id]
+    local t=(s.solo and R.solo.support[cmd.id]) or R.talents[cmd.id]
     name=t and (t.action or t.name) or "Удар"
+    if cmd.id=="storm" then name=R.solo.items.storm.name end
   else
     for _,v in ipairs(g.units) do
       if not v.ally and v.hp>0 then g.pos=toward(g,g.pos,v) break end
@@ -138,7 +150,7 @@ function T.step(run,index)
   local ally=g.units[#g.units]
   -- Both parties have the same allied detachment. Its attack is not credited to the tested slot.
   local support=0
-  if ally.hp>0 then
+  if not s.solo and ally.hp>0 then
     for _,v in ipairs(g.units) do
       if not v.ally and v.hp>0 then
         support=math.min(v.hp,S.round(.125*b.L*ally.hp/ally.maxHp))
@@ -147,7 +159,7 @@ function T.step(run,index)
       end
     end
   end
-  if cmd and cmd.id=="K3" then run.restored=run.restored+r.healed r.healed=0 end
+  if not s.solo and cmd and cmd.id=="K3" then run.restored=run.restored+r.healed r.healed=0 end
   run.healed=run.healed+r.healed
   for i,v in ipairs(g.units) do
     if b.hp>0 and v.hp>0 and not v.ally then
@@ -160,11 +172,11 @@ function T.step(run,index)
       end
       local close=B.distance(v,g.pos)==1
       if close or v.ranged then
-        local raw=S.round(b.L*.145*run.strength/(#g.units-1)*B.value(b,v,"attack")/20)
+        local raw=S.round(b.L*.145*run.strength/(#g.units-(s.solo and 0 or 1))*B.value(b,v,"attack")/20)
         local taken,guard=B.hit(s,raw,{rangedCreature=v.ranged and not v.caster,
           resist=v.caster and b.stats.magic or b.stats.physical})
         received=received+taken blocked=blocked+guard
-        if ally.hp>0 then
+        if not s.solo and ally.hp>0 then
           local _,saved=B.hit(s,math.floor(raw*.32),{ally=ally,adjacent=B.distance(ally,g.pos)==1})
           blocked=blocked+saved
         end
@@ -177,6 +189,7 @@ function T.step(run,index)
           else
             local reply=B.reply(s,v)
             r.total=r.total+(reply and reply.total or 0)
+            if s.solo and reply then run.healed=run.healed+reply.healed end
           end
         end
       end
@@ -186,11 +199,18 @@ function T.step(run,index)
   run.damage,run.taken,run.blocked=run.damage+r.total,run.taken+received,run.blocked+blocked
   if run.turn<=3 then run.opening=run.opening+r.total end
   run.last=name..". Урон "..r.total..", урон союзника "..support..", получено "..received..", лечение союзника "..r.healed..", предотвращено "..blocked.."."
-  run.animation=b.hp==0 and "Fall" or (cmd and ({K3="Guard",S1="Shoot",S4="Shoot",S5="Shoot",S6="Shoot",
+  if s.solo then
+    run.last=name..". Урон "..r.total..", получено "..received..", предотвращено "..blocked.."."
+    if b.once.autumn and not run.autumn then
+      run.autumn=true
+      run.last=run.last.." Вторая осень спасла Тыквика!"
+    end
+  end
+  run.animation=b.hp==0 and "Fall" or (cmd and ({storm="Cast",K3="Guard",S1="Shoot",S4="Shoot",S5="Shoot",S6="Shoot",
     D1="Cast",D2="Cast",D4="Cast",D5="Cast",D6="Cast"})[cmd.id]) or (cmd and "Strike" or "Run")
   local alive=false
   for _,v in ipairs(g.units) do if v.hp>0 and not v.ally then alive=true end end
-  if b.hp==0 then run.done="Спутник погиб"
+  if b.hp==0 then run.done=s.solo and "Тыквик погиб" or "Спутник погиб"
   elseif not alive then run.done="Победа" run.win=true
   elseif run.turn>=12 then run.done="Лимит раундов"
   else
@@ -206,7 +226,7 @@ function T.view(run)
   for _,v in ipairs(run.g.units) do
     units[#units+1]={name=v.name,hp=v.hp,max=v.maxHp,distance=B.distance(v,run.g.pos),ally=v.ally}
   end
-  return {options=T.options(run),units=units,hp=b.hp,shots=b.shots,mana=b.mana,round=run.turn,
-    done=run.done,animation=run.animation,last=run.last,total=run.damage,healed=run.healed,blocked=run.blocked}
+  return {options=T.options(run),units=units,hp=b.hp,stormWait=math.max(0,(b.cooldown.storm or 0)-b.round),shots=b.shots,mana=b.mana,round=run.turn,
+    done=run.done,animation=run.animation,last=run.last,total=run.damage,healed=run.healed+run.restored,blocked=run.blocked}
 end
 return T

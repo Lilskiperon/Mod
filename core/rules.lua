@@ -74,4 +74,33 @@ R.builds={
   {name="Хранитель огня",branch="D",ranks={damage=5,hp=4,magic=1,initiative=1,defense=1},ready={"D1","D2","D6"}},
   {name="Стрелок-лекарь",skills={"S1","S2","S3","S5","D1","D2","D3","D5"},ranks={damage=5,hp=4,speed=1,fire=1},ready={"S5","D2","D5"}}
 }
+-- Solo balance is separate from the original companion profile.
+R.solo={
+  hp=180,damage=165,storm=70,radius=5,cd=3,hardBonus=35,
+  events={
+    {power=5,gold=150,strength=.92},{power=7,gold=190,strength=1.05},
+    {power=7,gold=205,strength=1.12},{power=7,gold=220,strength=1.17},
+    {power=10,gold=270,strength=1.28},{power=12,gold=400,strength=1.4}
+  },
+  order={"storm","harvest","bark","fang","autumn"},
+  items={
+    storm={name="Янтарная буря",text="Урон бури всем врагам в радиусе пяти клеток",step=15,prices={150,420,950},tiers={1,2,3}},
+    harvest={name="Сбор урожая",text="Лечение за каждый уничтоженный исходный отряд, от максимума здоровья",step=4,prices={180,500,1100},tiers={1,2,4}},
+    bark={name="Медовая броня",text="Дополнительное здоровье",step=10,prices={200,540,1200},tiers={1,2,4}},
+    fang={name="Колючая плеть",text="Дополнительный базовый урон",step=8,prices={250,620,1300},tiers={1,3,5}},
+    autumn={name="Вторая осень",text="Один раз за бой вместо смертельного удара остаётся доля здоровья",step=15,prices={800,1700},tiers={2,4}}
+  },
+  support={
+    K4={name="Зимняя кора",text="Под корнями дополнительно снижает прямой урон по Тыквику на 20%. Общий предел защиты 50%."},
+    D2={name="Медовая роса",text="За 4 маны лечит Тыквика на 12% здоровья. Повтор через 2 раунда."},
+    D5={name="Оберег осени",text="За 4 маны блокирует 35% следующего прямого урона по Тыквику, до 18% его здоровья. Действует до своего хода. Повтор через 2 раунда."},
+    D6={name="Полярная ночь",text="За 7 маны наносит 130% среднего урона магией в радиусе 5 и лечит Тыквика на 15% здоровья. Один раз за бой. Закрывает другие высшие таланты."}
+  }
+}
+function R.rewardForPower(power,L)
+  for _,row in ipairs(R.rewards) do if power*100.0<row[1]*5.0*L then return row[2] end end
+end
+function R.soloBonus(s,id)
+  return (s.solo and s.solo.ranks[id] or 0)*R.solo.items[id].step
+end
 return R

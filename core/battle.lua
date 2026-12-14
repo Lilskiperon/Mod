@@ -73,6 +73,13 @@ function B.hit(s,amount,info)
     if v==b then
       if info.rangedCreature and s.skills.K1 then after=after*(100-T.K1.block)/100 end
       if b.root then after=after*(100-T.K3.block)/100 end
+      if s.solo then
+        if b.root and s.skills.K4 then after=after*(100-T.K4.block)/100 end
+        if b.ward.self then
+          after=after-math.min(after*T.D5.block/100,b.stats.hp*T.D5.cap/100)
+          b.ward.self=nil
+        end
+      end
     else
       if b.root and live(b) and info.adjacent and s.skills.K4 then after=after*(100-T.K4.block)/100 end
       if b.ward[v.id] then
@@ -84,6 +91,12 @@ function B.hit(s,amount,info)
   end
   local factor=math.max(0,100-(info.resist or 0))/100
   local taken=math.min(v.hp,S.round(after*factor))
+  if v==b and s.solo and taken>=v.hp and not b.once.autumn and R.soloBonus(s,"autumn")>0 then
+    b.once.autumn=true
+    local floor=math.max(1,S.round(b.stats.hp*R.soloBonus(s,"autumn")/100))
+    taken=math.max(0,v.hp-floor)
+    if floor>v.hp then v.hp=floor end
+  end
   local prevented=math.min(v.hp,S.round(amount*factor))-taken
   v.hp=v.hp-taken
   if v==b and v.hp==0 then b.loss=true b.root=false end
@@ -136,11 +149,17 @@ local function route(board,path,speed)
   end
   return p
 end
+function B.selfAction(s,id)
+  return id=="K3" or (s.solo and (id=="D2" or id=="D5" or id=="storm"))
+end
 local function available(s,board,cmd)
   local b,id,v=s.battle,cmd.id,cmd.target
   local t=T[id] or {}
   if not b or not b.active or not live(b) or b.round<1 or b.token==nil or b.acted then return nil,"Нет хода" end
-  if id~="basic" and id~="S1" and not S.has(s.ready,id) then return nil,"Действие не подготовлено" end
+  if s.solo then
+    for _,unit in ipairs(board.units) do if unit.ally then return nil,"Одиночный бой" end end
+  end
+  if id~="basic" and id~="S1" and not (s.solo and id=="storm") and not S.has(s.ready,id) then return nil,"Действие не подготовлено" end
   if id=="S1" and not s.skills.S1 then return nil,"Нет стрельбы" end
   if b.once[id] or (b.cooldown[id] or 0)>b.round then return nil,"Действие на перезарядке" end
   local ammo=id=="S1" and 1 or (t.ammo or 0)
@@ -150,7 +169,17 @@ local function available(s,board,cmd)
   if #path>0 and (not melee or b.root) then return nil,"Перемещение невозможно" end
   local dest=route(board,path,b.stats.speed)
   if not dest then return nil,"Путь недопустим" end
-  if id~="K3" then
+  if B.selfAction(s,id) then
+    if v then return nil,"Не требует выбора цели" end
+    if id=="D2" and b.hp>=b.stats.hp then return nil,"Здоровье полное" end
+    if id=="storm" then
+      local count=0
+      for _,u in ipairs(board.units) do
+        if foe(u) and dist(u,board.pos)<=R.solo.radius and not u.magicImmune then count=count+1 end
+      end
+      if count==0 then return nil,"В радиусе бури нет целей" end
+    end
+  else
     if not live(v) or not S.has(board.units,v) then return nil,"Нет живой цели" end
     if id=="D2" or id=="D5" then
       if not v.ally or v.spirit or (id=="D2" and (not legalHeal(v) or missing(v)==0)) then return nil,"Нет союзника" end
@@ -177,6 +206,10 @@ local function damage(s,v,scale,critical,magic,resolver,report)
   v.hp=v.hp-dealt
   report.hits[#report.hits+1]={id=v.id,dealt=dealt,low=low,high=high,canCrit=critical,magic=magic}
   report.total=report.total+dealt
+  if s.solo and not live(v) and v.original then
+    local restored=B.heal(b,st.hp*R.soloBonus(s,"harvest")/100)
+    report.healed=report.healed+restored
+  end
   if not live(v) and v.original and s.skills.Z5 and not b.killed then
     b.killed=true
     b.bonus=math.min(T.Z5.cap,b.bonus+T.Z5.step)
@@ -212,15 +245,28 @@ function B.act(s,board,cmd,resolver)
   if t.ultimate then b.once[id]=true end
   if t.cd then b.cooldown[id]=b.round+t.cd end
   b.shots,b.mana=b.shots-plan.ammo,b.mana-(t.mana or 0)
-  if id=="K3" then
+  if id=="storm" then
+    b.cooldown.storm=b.round+R.solo.cd
+    local ratio=(R.solo.storm+R.soloBonus(s,"storm"))/100
+    for _,target in ipairs(board.units) do
+      if foe(target) and dist(board.pos,target)<=R.solo.radius then
+        damage(s,target,ratio,false,true,nil,r)
+      end
+    end
+  elseif id=="K3" then
     b.root=true
     if s.skills.K6 then r.healed=B.heal(b,b.stats.hp*T.K6.heal/100) end
+  elseif id=="D2" and s.solo then r.healed=B.heal(b,b.stats.hp*t.heal/100)
+  elseif id=="D5" and s.solo then b.ward.self=true
   elseif id=="D2" then r.healed=heal(v,b.stats.hp*t.heal/100)
   elseif id=="D5" then b.ward[v.id]=true
   elseif t.mana then
     damage(s,v,t.hit/100,false,true,nil,r)
     if id=="D4" and not v.magicImmune then weaken(b,v,"initiative",t.down) end
-    if id=="D6" then r.healed=heal(wounded(board),b.stats.hp*t.heal/100) end
+    if id=="D6" then
+      local amount=b.stats.hp*t.heal/100
+      r.healed=r.healed+(s.solo and B.heal(b,amount) or heal(wounded(board),amount))
+    end
   elseif plan.ammo>0 then
     local mult=dist(board.pos,v)>b.stats.range and R.far/100 or 1
     damage(s,v,t.hit/100*mult,true,false,resolver,r)

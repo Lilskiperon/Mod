@@ -35,7 +35,8 @@ const row=(text,body)=>'<div class="row"><div>'+text+'</div>'+body+'</div>';
 const strong=t=>'<strong>'+t+'</strong>';
 const integer=(sel,max=999999)=>Math.max(1,Math.min(max,Math.floor(Number($(sel).value)||1)));
 const escape=s=>String(s).replace(/[&<>"']/g,ch=>'&#'+ch.charCodeAt(0)+';');
-let mode='sandbox',save,model,cart=[],page=0,branch=0,manual,form,timer,confirmAction,taken=0,power=15000,boss=false;
+let hard=false;
+let mode='solo',save,model,cart=[],page=5,branch=0,manual,form,timer,confirmAction,taken=0,power=15000,boss=false;
 const storageKey=()=> 'zharik_demo_v1_'+mode;
 function load(){
   try{
@@ -61,7 +62,7 @@ function modal(title,text,yes,fn,no='Отмена',extra=''){
   $('#modal').showModal();
 }
 function update(action='view',extra={}){
-  const payload={mode,save,action,L:integer('#L'),level:integer('#level',99),cart,taken,power,boss,...extra};
+  const payload={mode,save,hard,action,L:integer('#L'),level:integer('#level',99),cart,taken,power,boss,...extra};
   try{model=call(payload);}
   catch(error){
     if(!save)throw error;
@@ -90,6 +91,43 @@ function update(action='view',extra={}){
 function skills(list){
   return Array.from(list,id=>{const t=model.skills.find(v=>v.id===id);return t?.action||t?.name;}).join(' · ')||'Нет подготовленных действий';
 }
+const strengthLabels=['Первые шаги','Быстрый натиск','Дальний бой','Магический урон','Три противника','Испытание'];
+const scenarioNotes=['Два пеших отряда. Первый уже рядом.','Два всадника начинают бой вплотную.','Стрелки в четырёх и пяти клетках.','Два мага наносят урон на расстоянии.','Стража, лучники и маги атакуют вместе.','Босс сопротивляется магии и ослаблениям.'];
+function gold(n){return '<span class="coins"><i aria-hidden="true"></i>'+n+' зол.</span>';}
+function forgeView(m,s){
+  const cards=m.forge.map(o=>{
+    const base=o.id==='storm'?m.storm-o.current:0;
+    const value=(base+o.current)+'%'+(o.price?' → '+(base+o.next)+'%':'');
+    return '<div class="row upgrade"><div><h4>'+o.name+' · '+o.rank+'/'+o.max+'</h4><p>'+o.description+'</p><strong>'+value+'</strong></div><div class="price">'+(o.price?button(gold(o.price),'smith-'+o.id,'',!o.ok||cart.length):'')+'<span>'+(o.why||'Ярус '+roman[o.tier])+'</span></div></div>';
+  }).join('');
+  return '<div class="head"><h3>Кузница урожая</h3>'+gold(s.solo.gold)+'</div><p class="explain">Золота заработано — '+s.solo.earned+'. Побед — '+s.wins+'. Улучшения кузницы сохраняются при сбросе талантов. '+(cart.length?'Сначала завершите покупки за опыт.':'')+'</p>'+
+    cards+'<details><summary>Журнал похода и развитие</summary><p>Пороги ярусов — '+m.progress.join(', ')+' опыта. Израсходованный опыт учитывается. На пределе золото продолжает поступать.</p><ul>'+Array.from(s.log).slice(-8).reverse().map(line=>'<li>'+escape(line)+'</li>').join('')+'</ul></details>'+button('Начать этот режим заново','restart','aux');
+}
+function expedition(m){
+  const t=m.trial;
+  if(!t){
+    return '<div class="head"><h3>Один в поле</h3><label class="line"><input type="checkbox" id="hard" '+(hard?'checked':'')+'>Сложный бой</label></div>'+
+      '<p class="explain">Тыквик — вся ваша армия. Побеждайте, чтобы изучать таланты за опыт и усиливать Тыквика за золото в кузнице.'+(hard?' <strong>Здоровье и урон врагов, а также добыча золота увеличены на '+m.hardBonus+'%.</strong>':'')+'</p>'+
+      '<div class="ability"><div class="sigil">'+icon[2]+'</div><div><h4>Янтарная буря</h4><p>Удар по всем врагам в радиусе '+m.stormRadius+' клеток на '+m.storm+'% среднего урона магией. Без маны, раз в '+m.stormCd+' раунда.</p></div></div>'+
+      '<div class="grid encounters">'+m.scenarios.map((name,i)=>{
+        const prize=m.events[i];
+        return '<section class="tile"><div class="kicker">'+strengthLabels[i]+'</div><h4>'+name+'</h4><p>'+scenarioNotes[i]+'</p><div class="price"><span>+'+prize.experience+' опыта · '+gold(prize.gold)+'</span>'+button('В бой','start-'+(i+1),'primary',cart.length)+'</div></section>';
+      }).join('')+'</div>'+(cart.length?'<p class="explain">Сначала подтвердите или отмените покупки.</p>':'');
+  }
+  const opts=Array.from(t.options);
+  const buttons=i=>opts.map((o,j)=>o.index===i?button(o.label,'step-'+(j+1),o.id==='storm'?'primary':''):'').join('');
+  const meter=(hp,max)=>'<meter class="health" min="0" max="'+max+'" value="'+hp+'"></meter>';
+  const enemy=(u,i)=>row('<strong>'+(i+1)+'. '+u.name+'</strong><p>'+(u.hp?u.hp+' / '+u.max+' · Дистанция '+u.distance:'Побеждён')+'</p>'+meter(u.hp,u.max),'<div class="actions">'+buttons(i+1)+'</div>');
+  const prize=m.events[m.run.kind-1];
+  return '<div class="head"><h3>'+(t.done||'Раунд '+t.round)+'</h3>'+button(t.done?'К противникам':'Отступить','stop')+'</div>'+
+    '<p class="explain">'+m.scenarios[m.run.kind-1]+' · Урон '+t.total+' · Лечение '+t.healed+' · Защита '+t.blocked+'</p>'+
+    '<div class="row chosen"><div><h4>Тыквик</h4><p>'+t.hp+' / '+m.stats.hp+' здоровья</p>'+meter(t.hp,m.stats.hp)+'<p>Мана '+t.mana+' · Выстрелы '+t.shots+'</p></div><div class="actions">'+buttons(0)+(t.done?'':button('Автоход','auto'))+'</div></div>'+
+    (!t.done&&t.stormWait?'<p class="muted">Янтарная буря будет готова в раунде '+(t.round+t.stormWait)+'.</p>':'')+
+    t.units.map(enemy).join('')+'<p class="explain">'+t.last+'</p>'+
+    (t.done?'<div class="ability"><div><h4>'+m.run.reward+'</h4><p>Улучшения сохраняются между боями.</p></div></div><div class="actions">'+button('Таланты','tab-0')+button('В кузницу','tab-4','primary')+'</div>':
+      '<p class="muted">За победу здесь дают '+prize.experience+' опыта и '+prize.gold+' золота. Выберите действие рядом с целью или нажмите «Автоход». Отступление завершит бой без награды.</p>');
+}
+
 function trialView(){
   const m=model,t=m.trial;
   if(!t){
@@ -111,7 +149,13 @@ function render(){
   show(form);
   for(const id of ['#L','#level','#mode','#slot'])$(id).disabled=!!m.trial;
   html('#tier','Ярус '+roman[t]+' · '+m.title);
-  html('#slot',s.slot?'В отряде · Вернуть в семечко':'В семечке · Взять в отряд');
+  const solo=mode==='solo';
+  html('.hero h2',solo?'Тыквик':'Жарик');
+  html('.brand small',solo?'Одиночный поход':'Мастерская спутника');
+  $('#poster').alt=solo?'Тыквик':'Жарик';
+  $('#slot').disabled=solo||!!m.trial;
+  $('#slot').classList.toggle('solo',solo);
+  html('#slot',solo?'Единственный боец · 1 из 1':s.slot?'В отряде · Вернуть в семечко':'В семечке · Взять в отряд');
   html('#forms',[1,3,5].map(i=>button(roman[i],'form-'+i,form===i?'on':'')).join(''));
   $('#forms').title='Облик для просмотра — '+titles[(form-1)/2];
   const stat=(label,key,end='')=>'<span>'+label+'<b class="'+(v[key]!==m.before[key]?'boost':'')+'">'+v[key]+end+'</b></span>';
@@ -119,7 +163,9 @@ function render(){
   html('#ranges',m.ranges||'');
   html('#prepared','Подготовлено '+(p.ready.length||0)+' / '+m.slots+'<p>'+skills(p.ready)+'</p>');
   html('#wallet','<div><div class="kicker">Свободно</div><h3>'+p.B+' <span style="font-size:15px">опыта</span></h3></div><div class="track"><div class="summary"><strong>Всего '+p.E+' / '+m.cap+'</strong><span>'+(p.E===m.cap?'Предел':(m.next-p.E)+' до '+(roman[t+1]||'предела'))+'</span></div><meter value="'+p.E+'" max="'+m.cap+'"></meter></div>');
-  html('#nav',tabs.map((text,i)=>button(text,'tab-'+i,page===i?'on':'')).join(''));
+  if(solo)$('#wallet').insertAdjacentHTML('beforeend',gold(s.solo.gold));
+  const order=solo?[5,0,1,2,4,3]:[0,1,2,3,4,5];
+  html('#nav',order.map(i=>button((solo&&({4:'Кузница',5:'Поход'})[i])||tabs[i],'tab-'+i,page===i?'on':'',solo&&m.trial&&!m.trial.done)).join(''));
   const purchase=(item,owned=false)=>{
     const o=item.offer;
     if(owned)return '<div class="price">'+strong(s.skills[item.id]?'Изучено':'В корзине')+'</div>';
@@ -144,7 +190,10 @@ function render(){
         button('Применить','preset-'+(i+1),'primary',cart.length||(mode!=='sandbox'&&(b.cost>s.B||s.E!==s.B))))).join('')+
         '<div class="row"><div>'+strong('Полный сброс')+'<p>Возврат '+(s.E-s.B)+' опыта. '+(m.wait?'Осталось побед — '+m.wait:'Следующий сброс через '+m.resetWait+' побед.')+'</p></div>'+button('Сбросить','reset','',m.wait||s.B===s.E||cart.length)+'</div>');
   }else if(page===5){
-    html('#page',trialView());
+    html('#page',solo?expedition(m):trialView());
+    if($('#hard'))$('#hard').onchange=e=>{hard=e.target.checked;update();};
+  }else if(solo&&page===4){
+    html('#page',forgeView(m,s));
   }else{
     html('#page','<h3>Как растёт Жарик</h3><p class="explain"><em>«'+m.quote+'»</em></p><p class="explain">Зачётных побед — '+s.wins+'. В строю Жарик получает всю награду, в семечке — половину с округлением вниз. Смерть в победном бою опыт не уменьшает. Потраченный опыт входит в общий итог.</p>'+
       '<div class="row">'+m.names.map((name,i)=>'<div style="text-align:center"><strong title="'+name+'">'+roman[i]+'</strong><p>'+m.progress[i]+'</p></div>').join('')+'</div>'+
@@ -153,13 +202,17 @@ function render(){
       '<h4>Журнал</h4><ul class="muted">'+Array.from(s.log).slice(-5).reverse().map(line=>'<li>'+escape(line)+'</li>').join('')+'</ul>'+
       button('Начать этот режим заново','restart','aux'));
   }
+  if(solo&&!cart.length){
+    html('#cart',m.trial&&!m.trial.done?'Покупки доступны между боями.':'<span class="muted">Побед — '+s.wins+' · Золота заработано — '+s.solo.earned+'</span>'+button(page===5?'В кузницу':'В поход',page===5?'tab-4':'tab-5','aux'));
+    return;
+  }
   html('#cart',cart.length?'<div>'+strong('В корзине · '+cart.length)+'<p class="muted">К оплате '+(s.B-p.B)+' опыта</p></div><div class="actions">'+button('Шаг назад','back','aux')+button('Отменить','clear')+button('Подтвердить','buy','primary')+'</div>':
     '<span class="muted">'+(mode==='sandbox'?'Песочница · Полный запас опыта':'Кампания · Покупки требуют подтверждения')+'</span>'+button('К сборкам','tab-3','aux'));
 }
 let persist=true;
 $('#mode').onchange=()=>{
   $('#toast').hidden=true;
-  mode=$('#mode').value;manual=null;cart=[];page=0;taken=0;persist=true;save=load();update();
+  mode=$('#mode').value;hard=false;manual=null;cart=[];page=mode==="solo"?5:0;taken=0;persist=true;save=load();update();
 };
 for(const id of ['#L','#level']) $(id).onchange=e=>{
   e.target.value=integer(id,id==='#level'?99:999999);
@@ -185,10 +238,18 @@ document.addEventListener('click',e=>{
     return update('meet',{join:value==='yes',late});
   }
   if(action==='tab'){
-    if(model.trial){delete model.trial;delete model.run;$('#clip').value='Idle';play('Idle');}
+    if(model.trial){
+      if(mode==='solo'&&!model.trial.done)return;
+      delete model.trial;delete model.run;$('#clip').value='Idle';play('Idle');
+    }
     page=Number(value);return render();
   }
-  if(action==='start')return update('trial',{kind:Number(value)});
+  if(action==='smith'){
+    const o=model.forge.find(item=>item.id===value);
+    if(!o?.ok||cart.length)return;
+    return modal(o.name,'Улучшение до ранга '+roman[o.rank+1]+' стоит '+o.price+' золота. После покупки останется '+(save.zharik_campaign.solo.gold-o.price)+'. Сброс талантов не вернёт потраченное золото.','Улучшить',()=>update('forge',{id:value,rank:o.rank}));
+  }
+  if(action==='start'){manual=null;return update('trial',{kind:Number(value)});}
   if(action==='stop'){$('#clip').value='Idle';play('Idle');return update();}
   if(action==='step'||action==='auto'){
     update('trial',{run:model.run,step:true,option:value?Number(value):null});
@@ -221,7 +282,7 @@ document.addEventListener('click',e=>{
     const b=model.builds[Number(value)-1];
     return modal(b.name,(mode==='sandbox'?'Текущая тестовая сборка и журнал песочницы будут заменены. ':'')+'Стоимость — '+b.cost+' опыта. Подготовка — '+skills(b.ready)+'.'+(b.skills.K6||b.skills.Z6||b.skills.S6||b.skills.D6?' Остальные высшие таланты будут закрыты.':''),'Применить',()=>update('preset',{index:Number(value)}));
   }
-  if(action==='restart')return modal('Новый старт','Покупки и журнал только этого режима будут удалены.','Начать заново',()=>{save=null;manual=null;page=0;cart=[];persist=true;update();});
+  if(action==='restart')return modal('Новый старт','Покупки и журнал только этого режима будут удалены.','Начать заново',()=>{save=null;manual=null;hard=false;page=mode==="solo"?5:0;cart=[];persist=true;update();});
   if(action==='win'){power=integer('#power',99999999);boss=$('#boss').checked;manual=null;update('win');}
 });
 save=load();update();

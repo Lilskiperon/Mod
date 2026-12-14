@@ -20,7 +20,12 @@ function S.compute(s,L,level)
   local function bonus(key) return (s.ranks[key] or 0)*R.stock[key].step end
   local function scaled(raw,rate,key)
     -- Avoid premature rounding and 32-bit integer overflow in the web VM.
-    return S.round((raw*1000.0+L*rate)*(100+bonus(key))/100000)
+    local value=(raw*1000.0+L*rate)*(100+bonus(key))
+    if s.solo then
+      local item=key=="hp" and "bark" or "fang"
+      value=value*R.solo[key]*(100+R.soloBonus(s,item))/10000
+    end
+    return S.round(value/100000)
   end
   local function talent(id,field)
     return s.skills[id] and t[id][field] or 0

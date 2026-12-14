@@ -1,5 +1,6 @@
 local R,S=require("core.rules"),require("core.stats")
 local C={}
+local F=require("core.forge")
 function C.new(id,legacy)
   assert(type(id)=="string" and id~="")
   return {version=R.schema,id=id,legacy=not not legacy,met=false,slot=0,E=0,B=0,ranks={},
@@ -34,6 +35,7 @@ local function prepared(s,list)
   return true
 end
 function C.check(s)
+  F.check(s)
   assert(s.version==R.schema and s.E%1==0 and s.B>=0 and s.E<=R.cap and s.B+C.cost(s)==s.E,"Кошелёк повреждён")
   assert((s.met and s.E>=R.gift) or (not s.met and s.E==0 and s.slot==0))
   assert(s.slot%1==0 and s.slot>=0 and s.slot<=5 and prepared(s,s.ready))
@@ -49,6 +51,7 @@ function C.load(data,id)
 end
 -- Occupied slots refer to the five main places, excluding Zharik's own slot.
 function C.place(s,join,occupied)
+  if s.solo then return false,"Вся армия — Тыквик. Он всегда в строю" end
   if not s.met or s.battle then return false,"Недоступно сейчас" end
   if not join then s.slot=0 return true,"Жарик вернулся в семечко" end
   if s.slot>0 then return true,"Уже в строю" end
@@ -95,7 +98,7 @@ function C.offer(s,key)
 end
 -- The preview has no controller references. Only these fields can change on commit.
 function C.preview(s,cart)
-  local p={E=s.E,B=s.B,met=s.met,battle=s.battle~=nil and true or nil,
+  local p={solo=S.clone(s.solo),E=s.E,B=s.B,met=s.met,battle=s.battle~=nil and true or nil,
     skills=S.clone(s.skills),ranks=S.clone(s.ranks),ready=S.clone(s.ready)}
   for _,key in ipairs(cart) do
     local o,err=C.offer(p,key)

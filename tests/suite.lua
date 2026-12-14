@@ -330,4 +330,128 @@ test("Масштабирование С1 для ответов и активны
     eq(b.bonus,math.min(15,5*(i-1)))
   end
 end)
+local F,M=require("core.forge"),require("core.menu")
+local function solo(E,gold)
+  local s=F.init(C.new("solo"))
+  s.solo.earned,s.solo.gold=gold or 0,gold or 0
+  s.E,s.B=E or 60,E or 60
+  return s
+end
+local function duel(s,id)
+  local info=f(id) info.army={R.unit} info.gold=200
+  local b=assert(W.start(s,info))
+  turn(b,1)
+  return b
+end
+test("Соло · в строю строго один Тыквик",function()
+  local s=solo()
+  eq(C.place(s,false,{}),false) eq(s.slot,1)
+  local info=f() info.army={R.unit,R.unit}
+  eq(W.start(s,info),nil) info.army={}
+  eq(W.start(s,info),nil) info.army={{id=R.unit.id,count=2}}
+  eq(W.start(s,info),nil)
+  local b=duel(s)
+  local friend=unit(4,1) friend.ally=true
+  eq(B.available(s,board(friend),{id="storm"}),nil)
+  eq(b.stats.hp,2511)
+  eq(W.finish(s,b.id,"win"),14) eq(s.solo.gold,200)
+  eq(W.finish(s,b.id,"win"),0) eq(s.solo.gold,200)
+  eq(W.start(s,info),nil)
+end)
+test("Соло · награда, поражение, отступление и потолок опыта",function()
+  local s=solo(1200)
+  local b=duel(s,"lose") B.hit(s,50000,{})
+  eq(W.finish(s,b.id,"win"),0) eq(s.solo.gold,0)
+  b=duel(s,"flee") eq(W.finish(s,b.id,"retreat"),0)
+  eq(s.solo.gold,0)
+  b=duel(s,"cap") eq(W.finish(s,b.id,"win"),0)
+  eq(s.solo.gold,200) eq(s.wins,1)
+  local opts=f("trial") opts.army={R.unit} opts.gold=700 opts.training=true
+  assert(W.start(s,opts)) W.finish(s,"trial","win") eq(s.solo.gold,200)
+end)
+test("Соло · кузница, проверка цен и независимость кошельков",function()
+  local s=solo(60,149)
+  eq(F.buy(s,"storm",0),false) eq(s.solo.gold,149)
+  s=solo(60,150)
+  assert(F.buy(s,"storm",0)) eq(s.solo.gold,0) eq(s.B,60)
+  eq(F.buy(s,"storm",0),false)
+  assert(C.buy(s,{"S1"})) eq(s.B,0)
+  assert(C.reset(s,true)) eq(s.solo.gold,0) eq(s.solo.ranks.storm,1)
+  local after=C.load(C.save(s),"solo")
+  eq(after.solo.earned,150) eq(after.B,60)
+  after.solo.gold=20 eq(pcall(C.check,after),false)
+  s=solo(60,1500)
+  eq(F.buy(s,"autumn",0),false)
+  duel(s) eq(F.buy(s,"storm",0),false)
+  eq(F.buy(player(),"storm",0),false)
+end)
+test("Соло · буря поражает врагов в радиусе, сбор урожая лечит",function()
+  local s=solo(160,330)
+  assert(F.buy(s,"storm",0)) assert(F.buy(s,"harvest",0))
+  local b=duel(s) b.hp=500
+  local v,x,y,z=unit(1,1,1),unit(2,5),unit(3,6),unit(4,2)
+  z.magicImmune=true
+  local g=board(v,x,y,z)
+  local r=act(s,g,"storm")
+  eq(#r.hits,3) eq(r.hits[1].canCrit,false)
+  eq(r.hits[2].dealt,S.round((b.stats.low+b.stats.high)*.425))
+  eq(y.hp,5000) eq(z.hp,5000) eq(b.hp,500+S.round(b.stats.hp*.04))
+  turn(b,3) eq(B.available(s,g,{id="storm"}),nil)
+  turn(b,4) assert(B.available(s,g,{id="storm"}))
+end)
+test("Соло · Вторая осень и самоисцеление действуют без союзников",function()
+  local s=solo(1200,800)
+  assert(F.buy(s,"autumn",0))
+  assert(C.buy(s,S.plan(4)))
+  assert(C.prepare(s,{"D2","D5","D6"}))
+  local b=duel(s)
+  local v=unit(1,2) local g=board(v)
+  eq(B.available(s,g,{id="D2"}),nil)
+  B.hit(s,99999,{}) eq(b.hp,S.round(.15*b.stats.hp)) eq(b.loss,false)
+  eq(act(s,g,"D2").healed,S.round(.12*b.stats.hp))
+  turn(b,2) act(s,g,"D5") eq(B.hit(s,100,{}),65)
+  eq(B.hit(s,100,{}),100)
+  s=C.load(C.save(s),"solo") eq(s.battle.once.autumn,true)
+  B.hit(s,99999,{}) eq(s.battle.hp,0) eq(s.battle.loss,true)
+  s=solo(1200) assert(C.buy(s,S.plan(4))) assert(C.prepare(s,{"D6"}))
+  b=duel(s) b.hp=300
+  eq(act(s,g,"D6",v).healed,S.round(.15*b.stats.hp))
+end)
+test("Соло · шесть походов, начисление только по итогам и защита от дубля",function()
+  for i=1,6 do
+    local x={mode="solo",action="trial",L=5000,level=25,kind=i,cart={}}
+    local m=M.request(x)
+    for _,v in ipairs(m.trial.units) do eq(v.ally,nil) end
+    eq(m.save.zharik_campaign.solo.gold,0)
+    local expected=m.events[i]
+    for _=1,12 do
+      x.step,x.run,x.save=true,m.run,m.save
+      m=M.request(x)
+      if m.run.done then break end
+    end
+    eq(m.run.win,true)
+    local s=m.save.zharik_campaign
+    eq(s.E,60+expected.experience) eq(s.solo.gold,expected.gold) eq(s.wins,1)
+    x.run,x.save=m.run,m.save
+    local copy=M.request(x).save.zharik_campaign
+    eq(copy.wins,1) eq(copy.solo.gold,expected.gold)
+    x.action="win"
+    eq(M.request(x).ok,false)
+  end
+end)
+test("Соло · сложный бой даёт больше золота при победе, смерть обнуляет добычу",function()
+  for _,kind in ipairs({1,6}) do
+    local x={mode="solo",action="trial",L=5000,level=25,kind=kind,cart={},hard=true}
+    local m=M.request(x)
+    for _=1,12 do
+      x.step,x.run,x.save=true,m.run,m.save
+      m=M.request(x)
+      if m.run.done then break end
+    end
+    local s=m.save.zharik_campaign
+    eq(s.E,kind==1 and 70 or 60)
+    eq(s.solo.gold,kind==1 and 203 or 0)
+    eq(s.wins,kind==1 and 1 or 0)
+  end
+end)
 print(("Всего %d групп, %d сравнений"):format(groups,checks))

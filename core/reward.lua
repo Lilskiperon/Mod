@@ -1,5 +1,6 @@
 local R,S,C=require("core.rules"),require("core.stats"),require("core.campaign")
 local W={}
+local F=require("core.forge")
 local function potential(f,L)
   if f.boss then return R.boss end
   if f.L==nil then return R.fallback,"Неизвестно постоянное лидерство" end
@@ -11,16 +12,20 @@ local function potential(f,L)
       power=power+1.0*v.count*v.leadership
     end
   end
-  for _,row in ipairs(R.rewards) do if power*100<row[1]*5.0*L then return row[2] end end
+  return R.rewardForPower(power,L)
 end
 function W.start(s,f)
   if s.pending or s.battle or type(f.id)~="string" or f.id=="" or s.processed[f.id] then
     return nil,"Нельзя начать этот бой"
   end
+  if s.solo then
+    if not F.armyOK(f.army) or s.slot~=1 then return nil,"Нужен только один Тыквик" end
+    if f.gold and (f.gold<0 or f.gold%1~=0 or f.gold>1000000) then return nil,"Неверная добыча" end
+  end
   local L=math.max(1,f.L or 1)
   local v=S.compute(s,L,f.level)
   local amount,reason=potential(f,L)
-  local b={id=f.id,L=L,level=f.level,stats=v,active=s.slot>0,eligible=f.reward==true and not (f.tutorial or f.training),
+  local b={id=f.id,gold=s.solo and (f.gold or 0) or nil,L=L,level=f.level,stats=v,active=s.slot>0,eligible=f.reward==true and not (f.tutorial or f.training),
     nordlig=f.nordlig,boss=f.boss,reward=amount,reason=reason,hp=v.hp,mana=v.mana,shots=v.shots,round=0,
     cooldown={},once={},bonus=0,turns={},effects={},ward={},responses=0,seen={},loss=false}
   s.battle=b
@@ -32,6 +37,7 @@ function W.finish(s,id,result)
   assert(result=="win" or result=="retreat" or result=="loss")
   s.battle=nil
   s.processed[id]=true
+  if s.solo and b.loss then result="loss" end
   if result~="win" or not b.eligible then return 0,C.log(s,"Бой без опыта"),b.loss end
   if not s.met then
     if not b.boss and (b.nordlig or s.legacy) then s.pending={level=b.level} end
@@ -42,6 +48,10 @@ function W.finish(s,id,result)
   local gain=math.min(R.cap-s.E,b.active and b.reward or math.floor(b.reward/2))
   s.E,s.B,s.lastAward=s.E+gain,s.B+gain,id
   local msg="Жарик получил "..gain.." опыта. Свободно "..s.B.."."
+  if s.solo then
+    s.solo.gold,s.solo.earned=s.solo.gold+b.gold,s.solo.earned+b.gold
+    msg="Победа! Тыквик получил "..gain.." опыта и "..b.gold.." золота."
+  end
   local tier=S.tier(s.E)+1
   if s.E==R.cap then
     if not s.capShown then msg=msg.." Достигнут предел опыта." s.capShown=true end

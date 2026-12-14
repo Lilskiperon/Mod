@@ -24,9 +24,10 @@ function A.choose(s,board,paths)
   for i in ipairs(board.units) do
     check("basic",i)
     check("S1",i)
-    for _,id in ipairs(s.ready) do if id~="K3" then check(id,i) end end
+    for _,id in ipairs(s.ready) do if not B.selfAction(s,id) then check(id,i) end end
   end
-  if S.has(s.ready,"K3") then check("K3",0) end
+  for _,id in ipairs(s.ready) do if B.selfAction(s,id) then check(id,0) end end
+  if s.solo then check("storm",0) end
   return best
 end
 return A
