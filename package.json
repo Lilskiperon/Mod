@@ -1,0 +1,16 @@
+{
+  "name": "zharik-workbench",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "test": "node tests/check.mjs"
+  },
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "fengari": "^0.1.5",
+    "gltf-validator": "^2.0.0-dev.3.10",
+    "three": "^0.187.0"
+  }
+}

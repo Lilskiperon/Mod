@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Семечко Фрейи · Жарик</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<header>
+  <div class="brand"><svg viewBox="0 0 52 60" width="48" height="56" fill="none" stroke="currentColor" stroke-width="2">
+  <path d="M26 2Q25 13 14 24T26 54Q46 42 36 25Z M26 17Q30 27 33 34Q33 41 26 45Q14 39 22 28Z"/>
+  <path d="M15 49Q0 45 4 25L14 33M38 49Q52 42 48 25L39 33M14 19 6 8 18 14M38 19 46 8 34 14"/>
+  <path d="m26 27 3 10-3 4-3-4Z" fill="currentColor"/></svg>
+  <div><h1>Семечко Фрейи</h1><small>Мастерская спутника</small></div></div>
+  <div class="settings">
+    <label>Лидерство<input id="L" type="number" min="1" max="999999" value="5000"></label>
+    <label>Уровень Олафа<input id="level" type="number" min="1" max="99" value="25"></label>
+    <label>Режим<select id="mode"><option value="sandbox">Песочница</option><option value="new">Новая кампания</option><option value="legacy">Старое сохранение</option></select></label>
+  </div>
+</header>
+<main>
+<section class="portrait">
+  <div class="sky"><svg id="grove" viewBox="0 0 500 508" preserveAspectRatio="xMidYMid slice"></svg></div>
+  <div class="hero"><small id="tier"></small><h2>Жарик</h2><button id="slot"></button></div>
+  <div id="stage"><img id="poster" alt="Жарик"></div>
+  <div class="viewbar"><div id="forms"></div><select id="clip" aria-label="Анимация">
+    <option value="Idle">Покой</option><option value="Run">Бег</option><option value="Strike">Удар</option>
+    <option value="Shoot">Выстрел</option><option value="Cast">Магия</option><option value="Guard">Защита</option>
+    <option value="Hurt">Ранение</option><option value="Fall">Гибель</option></select></div>
+  <div id="tip">Вращайте мышью · Колесо меняет масштаб</div>
+  <div id="numbers"></div><div id="ranges"></div><div id="prepared"></div>
+</section>
+<section class="book">
+  <div id="wallet"></div>
+  <nav id="nav"></nav>
+  <article id="page"></article>
+  <div id="cart"></div>
+</section>
+</main>
+<footer><span>Автономный прототип · 0.1</span><span id="status">Данные хранятся в этом браузере</span></footer>
+<dialog id="modal"></dialog><div id="toast" role="status" hidden></div>
+<script>/*APP*/</script>
+<!--LICENSES-->
+</body>
+</html>
