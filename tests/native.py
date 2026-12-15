@@ -125,6 +125,42 @@ def balance(z,common,lua,d):
         print(f'L={lead}: standard {hp} HP / {lo}-{hi} vs Tykvik {a} HP / {b}-{c}')
         assert 1.15<=a/hp<=1.65 and .75<=(b+c)/(lo+hi)<=1.05
 
+def verify_knockout(lua):
+    # Independent of the KFS fixtures: exercise the callback inserted by the installer.
+    before=b'''local active,finished,handled=1,0,0
+function tk_read(key) assert(key=="active") return active end
+function tk_finish(v) assert(v==7) finished=finished+1 end
+function common_on_knockout(n,v,w)
+  handled=handled+1
+  assert(n==1 and w==9)
+  return v
+end
+'''
+    header=b'function on_knockout (koN, caa, wnm) -- callback\n'
+    body=b'''  return common_on_knockout(koN,caa or 0,wnm)
+end
+'''
+    checks=b'''assert(on_knockout(1,7,9)==7)
+assert(on_knockout(1,nil,9)==0)
+assert(on_knockout(1,0,9)==0)
+active=0
+assert(on_knockout(1,7,9)==7)
+assert(finished==1 and handled==4)
+'''
+    for newline in (b'\n',b'\r\n'):
+        source=(before+header+body+checks).replace(b'\n',newline)
+        result=install.hook_knockout(source)
+        assert result.count(b'tk_finish(caa)')==1
+        assert re.sub(rb'(?m)^  if caa~=nil .*? end\r?\n',b'',result)==source
+        subprocess.run([lua,'-'],input=result,check=True)
+    for bad in (body,header+body+header+body,header.replace(b'caa',b'unknown')+body):
+        try:
+            install.hook_knockout(bad)
+        except install.Refuse:
+            continue
+        raise AssertionError('unsafe knockout callback accepted')
+    print('Delegated on_knockout: LF/CRLF, victim, return value and signature checks OK')
+
 def integrate(root,d,args):
     source=install.locate(root)
     folder=d/'Викинг'/'sessions'/'addon'
@@ -153,6 +189,7 @@ def integrate(root,d,args):
                 (d/name).write_bytes(z.read(name))
                 subprocess.run([args.luac,'-p',d/name],check=True)
         assert z.read('arena.lua').count(b'tk_reward(fake_win,addexp)')==2
+        assert z.read('arena.lua').count(b'tk_finish(caa)')==1
         assert z.read('logic_hero.lua').count(b'tk_start()')==2
         assert z.read(str(content.CHAT)+'.chat')==content.dialog()[0]
         common=source.parent.parent/'data'/'data.kfs'
@@ -195,6 +232,7 @@ if __name__=='__main__':
     args.lua=str(Path(shutil.which(args.lua) or args.lua).resolve())
     args.luac=str(Path(shutil.which(args.luac) or args.luac).resolve())
     lua=verify_content()
+    verify_knockout(args.lua)
     for root in args.game or [None]:
         with tempfile.TemporaryDirectory() as temp:
             d=Path(temp)

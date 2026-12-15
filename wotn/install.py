@@ -11,7 +11,7 @@ import tempfile
 import zipfile
 import content
 
-VERSION='0.3.0'
+VERSION='0.3.1'
 FILES=('ses.kfs','loc_ses.kfs')
 REQUIRED=('arena.lua','logic_hero.lua','spells_common.lua','viking.atom','items.txt',
           'rune_knowledge.lua','addon_arena.lua','valkyres.txt','unit_special_attacks.lua')
@@ -47,6 +47,16 @@ def change(src,function,pattern,replace):
         raise Refuse('Несовместимый скрипт '+function+' (совпадений '+str(n)+')')
     return src[:start]+result+src[stop:]
 
+def hook_knockout(arena):
+    # Some builds delegate to common_on_knockout and have no local is_pawn_caa.
+    # Use the victim argument before the engine substitutes actor 0 for nil.
+    header=(rb'^function[ \t]+on_knockout[ \t]*\(\s*[a-zA-Z_]\w*\s*,\s*caa\s*'
+            rb'(?:,\s*[a-zA-Z_]\w*\s*)*\)[ \t]*(?:--(?!\[\[)[^\r\n]*)?(\r?\n)')
+    def insert(match):
+        return (match[0]+b'  if caa~=nil and caa~=0 and tk_read("active")==1 then tk_finish(caa) end'
+                +match[1])
+    return change(arena,'on_knockout',header,insert)
+
 def patch(src,assets):
     chat,_,table=content.dialog()
     hero=src['logic_hero.lua']
@@ -60,8 +70,7 @@ def patch(src,assets):
     arena=change(src['arena.lua'],'on_round_start',
         rb'^[ \t]*tend\s*=\s*on_battle_start_pretactics\(\s*tend\s*\)',
         lambda m:b'    tk_open_battle()\r\n'+m[0])
-    arena=change(arena,'on_knockout',rb'^[ \t]*local\s+is_pawn_caa\s*=\s*Attack\.act_pawn\(\s*caa\s*\)',
-                 lambda m:m[0]+b'\r\n  if tk_read("active")==1 then tk_finish(caa) end')
+    arena=hook_knockout(arena)
     # Do not let the reserve/recruitment stage add troops to an eligible solo party.
     arena=change(arena,'calc_bonus',rb'^[ \t]*army_update_postcombat\(\s*\)',
                  b'    if tk_read("ready")~=1 then army_update_postcombat() end')
@@ -241,9 +250,11 @@ def run(action,folder):
 
 def main():
     parser=argparse.ArgumentParser(description='Тыквик '+VERSION+' — Воин Севера, русская базовая кампания')
+    parser.add_argument('--version',action='version',version='Тыквик '+VERSION)
     parser.add_argument('action',choices=['check','install','remove'],default='check',nargs='?')
     parser.add_argument('game',nargs='?',help='Папка игры или sessions/addon. Linux Steam определяется автоматически.')
     args=parser.parse_args()
+    print('Тыквик '+VERSION,flush=True)
     try:
         run(args.action,locate(args.game))
     except (Refuse,OSError,zipfile.BadZipFile,ValueError,KeyError,RuntimeError) as error:
